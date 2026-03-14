@@ -721,6 +721,38 @@ void __noinline hstx_init() {
 
 #endif
 
+#if DVI_A
+#include <hardware/structs/bus_ctrl.h>
+#include "dvi.h"
+#include "dvi_serialiser.h"
+#include "common_dvi_pin_configs.h"
+#define DVI_TIMING dvi_timing_640x480p_60hz
+struct dvi_inst dvi0;
+#define AUDIO_BUFFER_SIZE   256
+audio_sample_t      audio_buffer[AUDIO_BUFFER_SIZE];
+struct repeating_timer audio_timer;
+
+bool __not_in_flash_func(audio_timer_callback)(struct repeating_timer *t) {
+	while(true) {
+		int size = get_write_size(&dvi0.audio_ring, false);
+		if (size == 0) return true;
+		audio_sample_t *audio_ptr = get_write_pointer(&dvi0.audio_ring);
+		audio_sample_t sample;
+		static uint sample_count = 0;
+		for (int cnt = 0; cnt < size; cnt++) {
+			sample.channels[0] = 0; //commodore_argentina[sample_count % commodore_argentina_len] << 8;
+			sample.channels[1] = 0; //commodore_argentina[(sample_count+1024) % commodore_argentina_len] << 8;
+			*(audio_ptr++) = sample;
+			sample_count = sample_count + 1;
+		}
+		increase_write_pointer(&dvi0.audio_ring, size);
+	}
+}
+
+#define FRAME_WIDTH 640
+#define FRAME_HEIGHT (480 / DVI_VERTICAL_REPEAT) // lines duplicates (see DVI_VERTICAL_REPEAT)
+#endif
+
 void __scratch_x("render") render_core() {
     // init graphics driver
     multicore_lockout_victim_init();
@@ -733,14 +765,37 @@ void __scratch_x("render") render_core() {
         linebuf_pal[0x00] = vga_pwm_xlat_color32(0x000000);
         linebuf_pal[0x0F] = vga_pwm_xlat_color32(0xEBEBEB);
     }
+    sem_acquire_blocking(&vga_start_semaphore);
+#elif DVI_A
+	dvi_register_irqs_this_core(&dvi0, DMA_IRQ_0);
+    dvi_start(&dvi0);
+    // unblock main
+    sem_acquire_blocking(&vga_start_semaphore);
+
+    while (true) {
+		for (uint y = 0; y < FRAME_HEIGHT; ++y) {
+			uint32_t *tmdsbuf;
+			queue_remove_blocking(&dvi0.q_tmds_free, &tmdsbuf);
+            for (int plane = 0; plane < 3; ++plane) {
+                uint32_t* target = tmdsbuf + plane * (FRAME_WIDTH / DVI_SYMBOLS_PER_WORD);
+                for (uint x8 = 0; x8 < FRAME_WIDTH / 8; ++x8) { // x8 = x pos *8
+                    *target++ = 0x7f103; // pixel 0..1 black
+                    *target++ = 0xbf203; // pixel 2..3 white
+                    *target++ = 0x7f103; // pixel 4..5 black
+                    *target++ = 0xbf203; // pixel 6..7 white
+                }
+            }
+			queue_add_blocking(&dvi0.q_tmds_valid, &tmdsbuf);
+        }
+    }
 #else
     graphics_init();
     graphics_set_buffer(FRAME_BUF, QUAKEGENERIC_RES_X, QUAKEGENERIC_RES_Y);
     graphics_set_bgcolor(0x000000);
     graphics_set_palette(0,    0x000000);
     graphics_set_palette(0x0F, 0xEBEBEB);   // white in quake palette
-#endif
     sem_acquire_blocking(&vga_start_semaphore);
+#endif
     
 #if DVI_HSTX
     if (override_audio != OVERRIDE_AUDIO_HDMI)
@@ -1012,6 +1067,10 @@ extern "C" void QG_SetPalette(unsigned char palette[768]) {
     }
 }
 
+#elif DVI_A
+extern "C" void QG_SetPalette(unsigned char palette[768]) {
+    // TODO:
+}
 #else
 
 extern "C" void QG_SetPalette(unsigned char palette[768]) {
@@ -1194,10 +1253,24 @@ static void finish_him(void) {
     sem_init(&vga_start_semaphore, 0, 1);
     mutex_init(&snd_mutex);
 
+#if DVI_A
+	dvi0.timing = &DVI_TIMING;
+	dvi0.ser_cfg = DVI_DEFAULT_SERIAL_CONFIG;
+	dvi_init(&dvi0, next_striped_spin_lock_num(), next_striped_spin_lock_num());
+	hw_set_bits(&bus_ctrl_hw->priority, BUSCTRL_BUS_PRIORITY_PROC1_BITS);
+	// HDMI Audio related
+	dvi_get_blank_settings(&dvi0)->top    = 4 * 0;
+	dvi_get_blank_settings(&dvi0)->bottom = 4 * 0;
+	dvi_audio_sample_buffer_set(&dvi0, audio_buffer, AUDIO_BUFFER_SIZE);
+	dvi_set_audio_freq(&dvi0, 44100, 28000, 6272);
+	add_repeating_timer_ms(-2, audio_timer_callback, NULL, &audio_timer);
+  //      mixer_init(volume, false);
+
+#endif
     multicore_launch_core1(render_core);
     sem_release(&vga_start_semaphore);
 
-    xipstream_init();
+//    xipstream_init();
 
     create_argv();
 	QG_Create(argc, argv);

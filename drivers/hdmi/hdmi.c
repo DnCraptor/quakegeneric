@@ -215,7 +215,7 @@ static void __scratch_y("hdmi_driver") dma_handler_HDMI() {
         ++line;
     }
 
-    if ((line & 1) == 0) return;
+    if (line & 1) return;
     inx_buf_dma++;
 
     uint8_t* activ_buf = (uint8_t *)dma_lines[inx_buf_dma & 1];

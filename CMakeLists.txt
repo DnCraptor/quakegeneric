@@ -28,7 +28,8 @@ option(ZERO2 "RP2350-PiZero" OFF)
 
 #set(m1p2launcher ON)
 
-set(VGA_HDMI ON)
+#set(VGA_HDMI ON)
+set(DVI_A ON)
 #set(DVI_HSTX ON)       # enable DVI HSTX driver (Murmulator 2.0 only)
 #set(SOFTTV ON)
 #set(TFT ON)
@@ -36,13 +37,13 @@ set(VGA_HDMI ON)
 #set(TFT_INV 1)
 #set(ILI9341 ON)
 
-set(CPU_MHZ 252)
+#set(CPU_MHZ 252)
 #set(CPU_MHZ 378)
-#set(CPU_MHZ 504)
+set(CPU_MHZ 504)
 
-set(FLASH_MHZ 66)
-set(PSRAM_MHZ 88)
-#set(PSRAM_MHZ 100)
+set(FLASH_MHZ 84)
+#set(PSRAM_MHZ 88)
+set(PSRAM_MHZ 100)
 #set(PSRAM_MHZ 166)
 
 set (PORT_VERSION "1.09")
@@ -88,9 +89,9 @@ endif()
 IF(MURM2)
     SET(BUILD_NAME "m2${PROJECT_NAME}")
     set (BUTTER_PSRAM_GPIO 8)
-    if (VGA_HDMI)
-        set (DVI_HSTX ON)
-    endif()
+#    if (VGA_HDMI)
+#        set (DVI_HSTX ON)
+#    endif()
 ELSEIF(PICO_PC)
     SET(BUILD_NAME "PC${PROJECT_NAME}")
     set (BUTTER_PSRAM_GPIO 8)
@@ -126,6 +127,7 @@ add_subdirectory(drivers/st7789)
 add_subdirectory(drivers/hdmi)
 add_subdirectory(drivers/tv)
 add_subdirectory(drivers/tv-software)
+add_subdirectory(drivers/libdvi)
 add_subdirectory(drivers/graphics)
 add_subdirectory(drivers/psram)
 add_subdirectory(drivers/dvi_hstx_hdmi_audio)
@@ -374,6 +376,7 @@ IF(MURM2)
 
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=12
+        DVI_DEFAULT_SERIAL_CONFIG=murmulator2_cfg
 
         # TFT
         TFT_CS_PIN=12
@@ -450,6 +453,7 @@ ELSEIF(PICO_PC)
 
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=12
+        DVI_DEFAULT_SERIAL_CONFIG=Olimex_RP2040_PICO_PC_cfg
 
         PICO_DEFAULT_LED_PIN=25
     )
@@ -512,6 +516,7 @@ ELSEIF(PICO_DV)
 
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=6
+        DVI_DEFAULT_SERIAL_CONFIG=TODO
 
         PICO_DEFAULT_LED_PIN=25
 )
@@ -571,6 +576,7 @@ ELSEIF(ZERO)
 
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=22
+        DVI_DEFAULT_SERIAL_CONFIG=TODO
 
         PICO_RP2040=1
         PICO_DEFAULT_LED_PIN=25
@@ -633,6 +639,7 @@ ELSEIF(ZERO2)
 
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=32
+        DVI_DEFAULT_SERIAL_CONFIG=TODO
 
 #        PICO_DEFAULT_LED_PIN=25
     )
@@ -690,6 +697,8 @@ ELSE()
         # HDMI 8 pins starts from pin:
         HDMI_BASE_PIN=6
 
+        DVI_DEFAULT_SERIAL_CONFIG=murmulator_cfg
+
         # TFT
         TFT_CS_PIN=6
         TFT_RST_PIN=8
@@ -732,6 +741,13 @@ ELSEIF(SOFTTV)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE SOFTTV)
 	target_link_libraries(${PROJECT_NAME} PRIVATE tv-software)
 	SET(BUILD_NAME "${BUILD_NAME}-TV-SOFT")
+ELSEIF(DVI_A)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE
+        DVI_A=1
+        DVI_VERTICAL_REPEAT=2
+    )
+	target_link_libraries(${PROJECT_NAME} PRIVATE libdvi)
+	SET(BUILD_NAME "${BUILD_NAME}-DVI-A")
 ELSE()
     target_link_libraries(${PROJECT_NAME} PRIVATE hdmi)
     target_link_libraries(${PROJECT_NAME} PRIVATE vga-nextgen)
